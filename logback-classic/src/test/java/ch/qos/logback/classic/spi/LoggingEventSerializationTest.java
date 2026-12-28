@@ -30,15 +30,18 @@ import org.slf4j.MarkerFactory;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InvalidClassException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class LoggingEventSerializationTest {
 
@@ -224,6 +227,29 @@ public class LoggingEventSerializationTest {
         assertEquals(2, aa.length);
         String stringBack = (String) aa[1];
         assertEquals(largeString, stringBack);
+    }
+
+    /**
+     * HardenedLoggingEventInputStream rejects object graphs deeper than 16
+     * (CVE-2023-6481).
+     */
+    @Test
+    public void deeplyNestedMapIsRejected() throws Exception {
+        Map<String, Object> root = new HashMap<String, Object>();
+        Map<String, Object> current = root;
+        for (int i = 0; i < 20; i++) {
+            Map<String, Object> child = new HashMap<String, Object>();
+            current.put("k", child);
+            current = child;
+        }
+        oos.writeObject(root);
+        oos.flush();
+        inputStream = new HardenedLoggingEventInputStream(new ByteArrayInputStream(bos.toByteArray()));
+        try {
+            assertThrows(InvalidClassException.class, () -> inputStream.readObject());
+        } finally {
+            inputStream.close();
+        }
     }
 
     private LoggingEvent createLoggingEvent() {

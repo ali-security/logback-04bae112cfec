@@ -15,6 +15,7 @@ package ch.qos.logback.classic.net.server;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.ObjectInputFilter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,6 +36,9 @@ import ch.qos.logback.core.net.HardenedObjectInputStream;
 public class HardenedLoggingEventInputStream extends HardenedObjectInputStream {
 
     static final String ARRAY_PREFIX = "[L";
+
+    private static final int DEPTH_LIMIT = 16;
+    private static final int ARRAY_LIMIT = 10000;
 
     static public List<String> getWhilelist() {
         List<String> whitelist = new ArrayList<String>();
@@ -60,11 +64,27 @@ public class HardenedLoggingEventInputStream extends HardenedObjectInputStream {
 
     public HardenedLoggingEventInputStream(InputStream is) throws IOException {
         super(is, getWhilelist());
+        initObjectFilter();
     }
 
     public HardenedLoggingEventInputStream(InputStream is, List<String> additionalAuthorizedClasses)
             throws IOException {
         this(is);
         super.addToWhitelist(additionalAuthorizedClasses);
+    }
+
+    /**
+     * Sets the maxarray/maxdepth deserialization filter of the CVE-2023-6481 fix.
+     * The filter is set here because logback-classic depends on the public
+     * logback-core, whose HardenedObjectInputStream does not set it. If a filter
+     * is already set, for example by a sealed logback-core or a JVM-wide
+     * jdk.serialFilter, it is left as is, since setting it twice throws
+     * IllegalStateException.
+     */
+    private void initObjectFilter() {
+        if (getObjectInputFilter() == null) {
+            setObjectInputFilter(ObjectInputFilter.Config.createFilter(
+                    "maxarray=" + ARRAY_LIMIT + ";maxdepth=" + DEPTH_LIMIT + ";"));
+        }
     }
 }
